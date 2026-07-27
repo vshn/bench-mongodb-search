@@ -5,14 +5,6 @@ indexes, self-hosted MongoDB Atlas Search (via `mongot`), and Meilisearch on a
 synthetic multilingual product dataset, to characterise where each is a fit —
 including the CDC daemon that keeps Meilisearch in sync from MongoDB.
 
-## Goal
-
-Answer, with real measured numbers from a running harness: *when is MongoDB's
-built-in full-text search enough, when should you use MongoDB's own Atlas
-Search (mongot), and when should you reach for a purpose-built search engine
-like Meilisearch?* The harness must actually run and produce real benchmark
-numbers; it stays a POC (no production hardening).
-
 ## Status
 
 **POC.** Self-hosted MongoDB 8.3 Community replica set + `mongot` (Atlas
@@ -171,12 +163,6 @@ require a replica set. This is why the POC upgraded from MongoDB 7 standalone
 to MongoDB 8.3 single-node replica set in commit 6. Without a replica set,
 neither CDC nor Atlas Search works.
 
-**MongoDB has no index-plugin framework.** There is no Atlas-Search-style
-integrated index that automatically points at Meilisearch. If you choose an
-external search engine, CDC via change streams is the supported pattern —
-the application runs the sync daemon. This is the fundamental difference
-between integrated (mongot) and external (Meilisearch) search.
-
 ## MongoDB Atlas Search self-hosted via mongot
 
 `mongot` is MongoDB's Lucene-based search process, now publicly available for
@@ -300,40 +286,3 @@ differences worth understanding before committing to an engine.
 The self-check asserts the core finding: Meili AND Atlas return >=1 for
 typo/german-typo and Mongo returns 0 for all three (typo, german-typo, prefix);
 Atlas prefix via autocomplete returns >=1.
-
-## Recommendation
-
-**Use MongoDB `$text` when:** you already run MongoDB, search is a secondary
-feature, queries are exact full tokens or simple multiword filters, you don't
-need typo tolerance / prefix / highlighting / faceting, and you want zero new
-infrastructure. Good for admin lookups, internal tools, and "good enough"
-catalog search on modest corpora.
-
-**Use self-hosted Atlas Search via mongot when:** you want Lucene-grade search
-integrated into MongoDB (no separate sync pipeline), you're on Community 8.2+
-with a replica set, and you can run the mongot process alongside mongod. `$search`
-with `text`, `fuzzy`, and `autocomplete` gives you typo tolerance, prefix matching,
-highlighting, and faceting without leaving MongoDB or writing app sync code. Best
-for teams already on MongoDB who want first-party search. The operational cost is
-one extra process, gRPC, a `searchCoordinator` user, and a replica set (which you
-likely already have).
-
-**Use Meilisearch (or Typesense) when:** search is a separate lightweight service,
-possibly sourcing from multiple databases, you want the lowest per-process ops
-(single binary, no JVM), and you're fine running a CDC daemon from MongoDB change
-streams. Field-level projection in the daemon gives you control over what reaches
-the search engine. Meilisearch and Typesense occupy the same niche; Typesense is a
-strong alternative if you prefer its API/licensing or need features like grouped
-merges.
-
-**Use Elasticsearch when:** you need the deepest relevance tuning, aggregations
-at scale, or ecosystem integrations, and you can absorb JVM/cluster operational
-complexity.
-
-## Out of scope
-
-Production deployment and sizing, data migration paths, an application UI,
-auth/authz on the search endpoints, HA/replication, benchmarking at scale /
-under concurrency, and **mongot production sizing/HA** (single-node atlas-local
-or single mongot process is POC-only — a production deployment would need mongot
-HA, sizing guidance, and TLS-secured gRPC).
