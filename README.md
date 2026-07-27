@@ -1,5 +1,7 @@
 # MongoDB `$text` vs Atlas Search vs Meilisearch — full-text search POC
 
+This benchwark was created by AI.
+
 A self-contained proof-of-concept that benchmarks MongoDB's built-in `$text`
 indexes, self-hosted MongoDB Atlas Search (via `mongot`), and Meilisearch on a
 synthetic multilingual product dataset, to characterise where each is a fit —
