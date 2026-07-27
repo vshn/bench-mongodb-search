@@ -63,6 +63,24 @@ services:
       timeout: 3s
       retries: 12
 
+  # ponytail: CDC daemon — tails mongo change streams and upserts a subset of
+  # fields into Meilisearch. Contrast with mongot: this is app-managed external
+  # sync (price excluded), while mongot is MongoDB-internal (no app sync code).
+  sync:
+    build:
+      context: .
+      dockerfile: Dockerfile.sync
+    depends_on:
+      mongo:
+        condition: service_healthy
+      meili:
+        condition: service_healthy
+    environment:
+      MONGO_URL: "mongodb://root:example@mongo:27017/?authSource=admin&replicaSet=rs0"
+      MEILI_URL: "http://meili:7700"
+      MEILI_KEY: "poctestmasterkey"
+    restart: unless-stopped
+
 volumes:
   mongo_data:
   mongot_data:

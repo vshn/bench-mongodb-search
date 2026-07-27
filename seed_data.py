@@ -1,13 +1,13 @@
 """Generate a reproducible multilingual product dataset and seed it into
-MongoDB (text index) and Meilisearch. POC only.
+MongoDB (text index + Atlas Search index). POC only.
 
-Re-running drops+recreates the Mongo collection and upserts into Meili.
+Re-running drops+recreates the Mongo collection. Meilisearch is seeded by the
+sync daemon (sync.py) via change streams, NOT by this script.
 """
 import os
 import random
 import time
 
-import requests
 from pymongo import MongoClient
 # --- connection constants (imported by benchmark.py) ---
 # ponytail: directConnection=true is the reliable choice for a single-node rs
@@ -242,67 +242,14 @@ def create_atlas_search_index():
     raise TimeoutError(f"search index '{SEARCH_INDEX_NAME}' did not become READY in 60s")
 
 
-# --- Meili seeding ---
-def _meili(method, path, body=None):
-    url = f"{MEILI_URL}{path}"
-    headers = {"Authorization": f"Bearer {MEILI_KEY}"}
-    if body is None:
-        r = requests.request(method, url, headers=headers, timeout=30)
-    else:
-        r = requests.request(method, url, headers=headers, json=body, timeout=30)
-    return r
-
-
-def _wait_task(task_uid):
-    for _ in range(120):
-        r = _meili("GET", f"/tasks/{task_uid}")
-        data = r.json()
-        if data["status"] in ("succeeded", "failed"):
-            if data["status"] == "failed":
-                raise RuntimeError(f"Meili task {task_uid} failed: {data.get('error')}")
-            return
-        time.sleep(0.5)
-    raise TimeoutError(f"Meili task {task_uid} did not finish")
-
-
-def seed_meili(docs):
-    # ensure index exists; create only if missing (avoid the index_already_exists task failure)
-    r = _meili("GET", f"/indexes/{MEILI_INDEX}")
-    if r.status_code == 404:
-        r = _meili("POST", "/indexes", {"uid": MEILI_INDEX, "primaryKey": "id"})
-        r.raise_for_status()
-        _wait_task(r.json()["taskUid"])
-    elif r.status_code != 200:
-        r.raise_for_status()
-
-    # settings: searchable / filterable / sortable
-    settings = {
-        "searchableAttributes": ["title", "description"],
-        "filterableAttributes": ["category", "language", "rating", "price"],
-        "sortableAttributes": ["price", "rating"],
-    }
-    r = _meili("PATCH", f"/indexes/{MEILI_INDEX}/settings", settings)
-    _wait_task(r.json()["taskUid"])
-
-    # add documents (upsert by id)
-    r = _meili("POST", f"/indexes/{MEILI_INDEX}/documents?primaryKey=id", docs)
-    _wait_task(r.json()["taskUid"])
-
-    # count via stats
-    r = _meili("GET", f"/indexes/{MEILI_INDEX}/stats")
-    return r.json().get("numberOfDocuments", 0)
-
-
 def main(seed=True):
     docs = generate_docs()
     if seed:
         n_mongo = seed_mongo(docs)
         search_status = create_atlas_search_index()
-        n_meili = seed_meili(docs)
         print(f"Generated {len(docs)} docs")
         print(f"Mongo  seeded: {n_mongo} docs in '{DB_NAME}.{COLL_NAME}'")
         print(f"Atlas Search index '{SEARCH_INDEX_NAME}': {search_status}")
-        print(f"Meili  seeded: {n_meili} docs in index '{MEILI_INDEX}'")
     return docs
 
 

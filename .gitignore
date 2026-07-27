@@ -7,3 +7,4 @@ mongo_data/
 meili_data/
 *.log
 .idea/
+sync_state.json
