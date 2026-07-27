@@ -30,7 +30,7 @@ services:
   # change streams over gRPC. The app only calls createSearchIndex on mongod —
   # mongot handles all indexing. No manual sync pipeline (contrast: Meilisearch).
   mongot:
-    image: mongodb/mongodb-community-search:latest
+    image: mongodb/mongodb-community-search:1.70.1
     depends_on:
       mongo:
         condition: service_healthy
