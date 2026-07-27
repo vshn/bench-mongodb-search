@@ -198,6 +198,50 @@ def seed_mongo(docs):
     return count
 
 
+# --- Atlas Search index (mongot) ---
+# mongot self-syncs from mongod via change streams over gRPC — creating the
+# search index on the collection is ALL the app does. mongot builds and maintains
+# the Lucene index behind the scenes; no manual document sync needed.
+SEARCH_INDEX_NAME = "products_search"
+
+
+def create_atlas_search_index():
+    client = MongoClient(MONGO_URL, serverSelectionTimeoutMS=5000)
+    coll = client[DB_NAME][COLL_NAME]
+    # ponytail: dynamic:true covers text/fuzzy on all fields EXCEPT those with
+    # explicit definitions (which replace the dynamic mapping for that field).
+    # So title+description need BOTH string (for text/fuzzy) AND autocomplete
+    # (for prefix/as-you-type) types explicitly. Other fields stay dynamic.
+    coll.create_search_index({"name": SEARCH_INDEX_NAME, "definition": {
+        "mappings": {
+            "dynamic": True,
+            "fields": {
+                "title": [
+                    {"type": "string", "analyzer": "lucene.standard"},
+                    {"type": "autocomplete", "analyzer": "lucene.standard"},
+                ],
+                "description": [
+                    {"type": "string", "analyzer": "lucene.standard"},
+                    {"type": "autocomplete", "analyzer": "lucene.standard"},
+                ],
+            },
+        },
+    }})
+    # poll until READY (mongot builds the Lucene index async)
+    deadline = time.time() + 60
+    while time.time() < deadline:
+        for idx in coll.list_search_indexes():
+            if idx["name"] == SEARCH_INDEX_NAME:
+                status = idx.get("status", "UNKNOWN")
+                if status == "READY":
+                    client.close()
+                    return status
+                print(f"  search index status: {status}...")
+        time.sleep(2)
+    client.close()
+    raise TimeoutError(f"search index '{SEARCH_INDEX_NAME}' did not become READY in 60s")
+
+
 # --- Meili seeding ---
 def _meili(method, path, body=None):
     url = f"{MEILI_URL}{path}"
@@ -253,9 +297,11 @@ def main(seed=True):
     docs = generate_docs()
     if seed:
         n_mongo = seed_mongo(docs)
+        search_status = create_atlas_search_index()
         n_meili = seed_meili(docs)
         print(f"Generated {len(docs)} docs")
         print(f"Mongo  seeded: {n_mongo} docs in '{DB_NAME}.{COLL_NAME}'")
+        print(f"Atlas Search index '{SEARCH_INDEX_NAME}': {search_status}")
         print(f"Meili  seeded: {n_meili} docs in index '{MEILI_INDEX}'")
     return docs
 
@@ -277,5 +323,18 @@ if __name__ == "__main__":
     assert 0.55 <= en <= 0.65, f"en ratio {en:.3f} out of tolerance"
     assert 0.20 <= de <= 0.30, f"de ratio {de:.3f} out of tolerance"
     assert 0.10 <= fr <= 0.20, f"fr ratio {fr:.3f} out of tolerance"
+    # verify Atlas Search index is READY and $search returns results
+    client = MongoClient(MONGO_URL, serverSelectionTimeoutMS=5000)
+    coll = client[DB_NAME][COLL_NAME]
+    idxs = list(coll.list_search_indexes())
+    assert any(i["name"] == SEARCH_INDEX_NAME and i["status"] == "READY" for i in idxs), \
+        f"search index not READY: {idxs}"
+    # smoke-test $search returns results
+    hit = list(coll.aggregate([
+        {"$search": {"index": SEARCH_INDEX_NAME, "text": {"query": "headphones", "path": ["title", "description"]}}},
+        {"$limit": 1},
+    ]))
+    assert len(hit) >= 1, "$search for 'headphones' returned 0 hits"
+    client.close()
     print(f"SELF-CHECK PASS: {n} docs, all 6 categories, typo docs={len(typo_titles)}, "
-          f"lang ratios en={en:.2f} de={de:.2f} fr={fr:.2f}")
+          f"lang ratios en={en:.2f} de={de:.2f} fr={fr:.2f}, search index READY, $search hits={len(hit)}")

@@ -18,11 +18,32 @@ services:
       - mongo_data:/data/db
       - ./mongod.conf:/etc/mongod.conf:ro
       - ./mongod-keyfile:/etc/mongod-keyfile:ro
+      - ./init-mongot-user.js:/docker-entrypoint-initdb.d/init-mongot-user.js:ro
     healthcheck:
       test: ["CMD", "mongosh", "--quiet", "--eval", "db.adminCommand('ping')"]
       interval: 5s
       timeout: 3s
       retries: 12
+
+  # ponytail: mongot = MongoDB's Lucene-based search process (Atlas Search for
+  # self-hosted Community 8.2+). Separate container; self-syncs from mongod via
+  # change streams over gRPC. The app only calls createSearchIndex on mongod —
+  # mongot handles all indexing. No manual sync pipeline (contrast: Meilisearch).
+  mongot:
+    image: mongodb/mongodb-community-search:latest
+    depends_on:
+      mongo:
+        condition: service_healthy
+    volumes:
+      - mongot_data:/var/lib/mongot
+      - ./mongot.conf:/mongot-community/config.default.yml:ro
+      - ./passwordFile:/passwordFile:ro
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://localhost:8080/health"]
+      interval: 5s
+      timeout: 3s
+      retries: 30
+      start_period: 15s
 
   meili:
     image: getmeili/meilisearch:v1.12
@@ -44,4 +65,5 @@ services:
 
 volumes:
   mongo_data:
+  mongot_data:
   meili_data:
