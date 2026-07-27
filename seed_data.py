@@ -3,16 +3,20 @@ MongoDB (text index) and Meilisearch. POC only.
 
 Re-running drops+recreates the Mongo collection and upserts into Meili.
 """
+import os
 import random
 import time
 
 import requests
 from pymongo import MongoClient
-
 # --- connection constants (imported by benchmark.py) ---
-MONGO_URL = "mongodb://root:example@localhost:27017/?authSource=admin"
-MEILI_URL = "http://localhost:7700"
-MEILI_KEY = "poctestmasterkey"
+# ponytail: directConnection=true is the reliable choice for a single-node rs
+# reached via a published port from the host — replicaSet=rs0 would make the
+# driver discover the member host "mongo:27017" which doesn't resolve on the
+# host. Container services (sync) override MONGO_URL to use "mongo:27017".
+MONGO_URL = "mongodb://root:example@localhost:27017/?authSource=admin&directConnection=true"
+MEILI_URL = os.environ.get("MEILI_URL", "http://localhost:7700")
+MEILI_KEY = os.environ.get("MEILI_KEY", "poctestmasterkey")
 DB_NAME = "poc"
 COLL_NAME = "products"
 MEILI_INDEX = "products"

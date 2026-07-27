@@ -1,14 +1,23 @@
 services:
   mongo:
-    image: mongo:7
+    # ponytail: MongoDB Inc.'s community-server image (not the library mongo).
+    # The plain :8.3 / :8.3.7 tags don't exist on Docker Hub; platform-suffixed
+    # :8.3-ubuntu2204 is the precise pin. The image's python entrypoint auto-
+    # initiates the replica set from MONGO_INITDB_REPL_SET_HOST + replSetName
+    # in mongod.conf, so no separate mongo-init service is needed.
+    image: mongodb/mongodb-community-server:8.3-ubuntu2204
+    command: ["--config", "/etc/mongod.conf"]
     ports:
       - "27017:27017"
     environment:
       MONGO_INITDB_ROOT_USERNAME: root
       MONGO_INITDB_ROOT_PASSWORD: example
       MONGO_INITDB_DATABASE: poc
+      MONGO_INITDB_REPL_SET_HOST: mongo:27017
     volumes:
       - mongo_data:/data/db
+      - ./mongod.conf:/etc/mongod.conf:ro
+      - ./mongod-keyfile:/etc/mongod-keyfile:ro
     healthcheck:
       test: ["CMD", "mongosh", "--quiet", "--eval", "db.adminCommand('ping')"]
       interval: 5s
